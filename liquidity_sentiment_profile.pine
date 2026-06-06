@@ -1,0 +1,244 @@
+//@version=5
+indicator("Liquidity Sentiment Profile (Auto-Anchored) [LuxAlgo]", "LuxAlgo - Liquidity Sentiment Profile (Auto-Anchored)", true, max_bars_back = 5000, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+//------------------------------------------------------------------------------
+// Settings
+//-----------------------------------------------------------------------------{
+rpGR  = 'Liquidity Sentiment Profile'
+tfTP  = 'The indicator resolution is set by the input of the Anchor Period. If the Anchor Period is set to AUTO, then the increased resolution is determined by the following algorithm:\n\n' +
+          ' - for intraday resolutions up to 4 Hour, DAY (1D) is used\n - for intraday resolutions equal to 4 Hour, WEEK (1W) is used\n - for daily resolutions MONTH is used (1M)\n - for weekly resolution, 3-MONTH (3M) is used\n - for monthly resolution, 12-MONTH (12M) is used\n\n' +
+          'If the Anchor Period is set to Fixed Range then the period is defined in the \'Fixed Period\' option\n\n' +
+          'If the Anchor Period is set to Swing High or Swing Low then the length required to calculate Swing Levels is defined in the \'Swing Detection Length\' option\n\n' +
+          'Note : Difference between Session and Day\n - Day will take into account extended hours (if present on the chart), whereas\n - Session will assume only regular trading hours. Session is default value for AUTO Anchor Period'
+
+tfIN  = input.string('Fixed Range', 'Anchor Period', options=['Auto', 'Fixed Range', 'Swing High', 'Swing Low', 'Session', 'Day', 'Week', 'Month', 'Quarter', 'Year'], group = rpGR, tooltip = tfTP)
+tfOT  = tfIN == 'Session' or tfIN == 'Day' ? 'D' : tfIN == 'Week' ? 'W' : tfIN == 'Month' ? 'M' : tfIN == 'Quarter' ? '3M' : tfIN == 'Year' ? '12M' : timeframe.isintraday and timeframe.period != '240' ? 'D' : timeframe.period == '240' ? 'W' : timeframe.isdaily ? 'M' : timeframe.isweekly ? '3M' : '12M'
+
+drpTT = 'Applicable if the Anchor Period is set to \'Fixed Range\' then the period of the profile is defined with this option\n\npossible min value [10]'
+drpLN = input.int(360, 'Fixed Period', minval = 10, group = rpGR, tooltip = drpTT)
+
+ppTT  = 'Applicable if the Anchor Period is set to \'Swing High\' or \'Swing Low\' then the length required to detect the Swing Levels is defined with this option\n\npossible min value [1]'
+ppLen = input.int(47, "Swing Detection Length", minval = 1, group = rpGR, tooltip = ppTT)
+
+lpGR  = 'Liquidity Profile'
+vpTP  = 'In trading, liquidity refers to the availability of orders at specific price points in the market, allowing transactions to occur smoothly, and the profile displays total trading activity (common interest, both buying and selling trading activity) over a specified time period at specific price levels\n\n' +
+          ' - high volume node rows : high trading activity price levels - usually represents consolidation levels (value areas)\n' +
+          ' - average volume node rows : average trading activity price levels\n' +
+          ' - low volume node rows : low trading activity price levels - usually represents supply & demand levels or liquidity levels\n\n' +
+          'row lengths, indicates the amount of the traded activity'
+
+vpSH  = input.bool(true, 'Liquidity Profile', group = lpGR, tooltip = vpTP)
+vpHVC = input.color(color.new(#ff9800, 11), 'High Traded Nodes', inline='VP1', group = lpGR)
+vpHVT = input.int(53, 'Threshold %', minval = 47, maxval = 99, step = 1, inline='VP1', group = lpGR, tooltip = 'possible values [47-99]') / 100
+vpAVC = input.color(color.new(#5d606b, 51), 'Average Traded Nodes', inline='VP3', group = lpGR)
+vpLVC = input.color(color.new(#2962ff, 11), 'Low Traded Nodes ', inline='VP2', group = lpGR)
+vpLVT = input.int(27, 'Threshold %', minval = 10, maxval = 47, step = 1, inline='VP2', group = lpGR, tooltip = 'possible values [10-47]') / 100
+
+spGR  = 'Sentiment Profile'
+spTP  = 'displays the sentiment, the dominat party over a specified time period at the specific price levels\n\n' +
+          ' - bullish node rows : buying trading activity is higher\n' +
+          ' - barish node rows : selling trading activity is higher\n\n' +
+          'row lengths, indicates the strength of the buyers/sellers at the specific price levels'
+
+spSH  = input.bool(true, 'Sentiment Profile', group = spGR, tooltip = spTP)
+spBLC = input.color(color.new(#26a69a, 73), 'Bullish Nodes', inline='SP', group = spGR)
+spBRC = input.color(color.new(#ef5350, 73), 'Bearish Nodes', inline='SP', group = spGR)
+
+sdGR  = 'Buyside & Sellside Liquidity Zones'
+sdTP  = 'Typically refer to the resting orders in the market, such as limit orders, stop loss orders, and stop limit orders, which can be absorbed or targeted by banks or financial institutions. Those levels are also reffered as supply & demand levels in the market'
+
+sdSH  = input.bool(true, 'Buyside & Sellside Liquidity Zones', group = sdGR, tooltip = sdTP)
+sdTH  = input.int(13, 'Threshold %', minval = 0, maxval = 31, group = sdGR, tooltip = 'possible threshold values [0-31]\n\nhigher values return wider areas') / 100
+sdCR  = input.color(color.new(#0094FF, 81), 'Buyside Liquidity Nodes', inline='low2', group = sdGR)
+sdCS  = input.color(color.new(#ec1313, 81), 'Sellside Liquidity Nodes', inline='low2', group = sdGR)
+
+othGR = 'Other Settings'
+pcTP  = 'displays the changes of the price levels with the highest traded activity'
+rpPC  = input.bool(false, 'Level of Significance', inline='PoC', group = othGR, tooltip = pcTP)
+rpPCC = input.color(color.new(#ff0000, 1), '', inline='PoC', group = othGR)
+rpPCW = input.int(2, '', inline='PoC', group = othGR)
+
+rpPL  = input.bool(false, 'Price Levels, Color', inline='BBe', group = othGR)
+rpPLC = input.color(color.new(#00bcd4, 1), '', inline='BBe', group = othGR)
+rpLS  = input.string('Small', "Size", options=['Tiny', 'Small', 'Normal'], inline='BBe', group = othGR)
+
+rpS = switch rpLS
+    'Tiny'   => size.tiny
+    'Small'  => size.small
+    'Normal' => size.normal
+
+rpNR  = input.int(30, 'Number of Rows', minval = 10, maxval = 155, step = 5, group = othGR, tooltip = 'possible values [10-155]\n\nTradingView caps an indicator at 500 boxes, and every session draws up to 3 boxes per row, so this value also controls how many past sessions can be shown at once:\n - ~30 rows  -> ~5 sessions\n - ~20 rows  -> ~8 sessions\n - ~15 rows  -> ~10 sessions\n - 123 rows -> only 1 session\nLower this to see more sessions, raise it for finer resolution on fewer sessions')
+rpW   = input.int(27, 'Profile Width %', minval = 10, maxval = 50, group = othGR, tooltip = 'possible values [10-50]') / 100
+drpHO = input.int(13, 'Horizontal Offset', minval = 0, maxval = 100, group = othGR, tooltip = 'plotting by default will be performed on rightmost, where\nhorizontal offset option is for further adjustments\npossible values [0-100]')
+
+rpBG  = input.bool(true, 'Range Background Fill', inline ='BG', group = othGR)
+rpBGC = input.color(color.new(#00bcd4, 95), '', inline ='BG', group = othGR)
+
+hsGR = 'Historical Profiles'
+keepPreviousProfiles = input.bool(true, 'Keep Previous Sessions', group = hsGR)
+historyBoxLimit = input.int(495, 'Maximum Total Boxes', minval = 50, maxval = 495, group = hsGR)
+historyLineLimit = input.int(475, 'Maximum Total Lines', minval = 50, maxval = 495, group = hsGR)
+//-----------------------------------------------------------------------------}
+
+//------------------------------------------------------------------------------
+// Variables
+//-----------------------------------------------------------------------------{
+// drawing pools (everything is cleared & redrawn on the last bar)
+var box[]   dRP = array.new_box()
+var line[]  dPC = array.new_line()
+var label[] dLB = array.new_label()
+
+// bar_index of the first bar of every anchor period, in ascending order
+var int[]   sessionStarts = array.new_int()
+
+// swing pivots (only used by the Swing High / Swing Low anchors)
+pp_h = ta.pivothigh(ppLen, ppLen)
+pp_l = ta.pivotlow(ppLen, ppLen)
+//-----------------------------------------------------------------------------}
+
+//------------------------------------------------------------------------------
+// Anchor period detection (runs on every bar)
+//-----------------------------------------------------------------------------{
+// A new anchor period begins whenever the underlying timeframe rolls over (for
+// the time based anchors) or whenever a new swing is confirmed (swing anchors).
+// Fixed Range is handled separately at draw time, so it is excluded here.
+bool newAnchor = false
+if tfIN == 'Swing High'
+    newAnchor := not na(pp_h)
+else if tfIN == 'Swing Low'
+    newAnchor := not na(pp_l)
+else if tfIN != 'Fixed Range'
+    newAnchor := (tfOT == 'D' and tfIN == 'Day') ? (dayofweek != dayofweek[1]) : (ta.change(time(tfOT)) != 0)
+
+if barstate.isfirst
+    sessionStarts.push(bar_index)
+else if newAnchor and tfIN != 'Fixed Range'
+    if sessionStarts.size() == 0 or sessionStarts.last() != bar_index
+        sessionStarts.push(bar_index)
+//-----------------------------------------------------------------------------}
+
+//------------------------------------------------------------------------------
+// Functions
+//-----------------------------------------------------------------------------{
+// Draws one full profile (range fill + liquidity rows + sentiment rows +
+// buyside/sellside zones + POC + price labels) overlaid on the price action
+// between the bar indices [sStart, sEnd]. This is the exact look used for the
+// current session, applied identically to every session.
+drawSessionProfile(int sStart, int sEnd) =>
+    int sLen = sEnd - sStart
+    if sLen >= 1
+        int startOff = last_bar_index - sStart
+        int endOff   = last_bar_index - sEnd
+
+        // session high / low
+        float sH = na
+        float sL = na
+        for off = startOff to endOff
+            sH := na(sH) ? high[off] : math.max(sH, high[off])
+            sL := na(sL) ? low[off]  : math.min(sL, low[off])
+
+        float sStep = (sH - sL) / rpNR
+
+        if sStep > 0
+            vST = array.new_float(rpNR, 0.)
+            vSB = array.new_float(rpNR, 0.)
+            vSD = array.new_float(rpNR, 0.)
+
+            // accumulate traded activity per price row
+            for off = startOff to endOff
+                float hi  = high[off]
+                float lo  = low[off]
+                float vol = nz(volume[off])
+                bool  up  = close[off] > open[off]
+                float rng = hi - lo
+
+                for l = 0 to rpNR - 1
+                    float lvl = sL + l * sStep
+                    if hi >= lvl and lo < lvl + sStep
+                        float bv = vol * (rng == 0 ? 1 : sStep / rng)
+                        vST.set(l, vST.get(l) + bv)
+                        if up
+                            vSB.set(l, vSB.get(l) + bv)
+
+            // sentiment magnitude per row
+            for l = 0 to rpNR - 1
+                float bbp = 2 * vSB.get(l) - vST.get(l)
+                vSD.set(l, math.abs(bbp))
+
+            float maxVol  = vST.max()
+            float maxSent = vSD.max()
+            int   pocIdx  = vST.indexof(maxVol)
+
+            // geometry : a shared vertical spine, volume rows grow left, sentiment
+            // rows grow right, all kept inside the session's own price action.
+            float w     = sLen * rpW
+            int   spine = sEnd - int(w / 2)
+
+            if rpBG
+                dRP.push(box.new(sStart, sL, sEnd, sH, rpBGC, bgcolor = rpBGC))
+
+            for l = 0 to rpNR - 1
+                float rowB = sL + (l + 0.1) * sStep
+                float rowT = sL + (l + 0.9) * sStep
+
+                if vpSH and maxVol > 0
+                    float frac = vST.get(l) / maxVol
+                    color llC  = frac > vpHVT ? color.from_gradient(frac, vpHVT, 1, vpAVC, vpHVC) : color.from_gradient(frac, 0, vpLVT, vpLVC, vpAVC)
+                    dRP.push(box.new(spine - int(frac * w), rowB, spine, rowT, color(na), bgcolor = llC))
+
+                if spSH and maxSent > 0
+                    float bbp     = 2 * vSB.get(l) - vST.get(l)
+                    float sentExt = vSD.get(l) / maxSent * w / 2
+                    dRP.push(box.new(spine, rowB, spine + int(sentExt), rowT, bbp > 0 ? spBLC : spBRC, bgcolor = bbp > 0 ? spBLC : spBRC))
+
+                if sdSH and maxVol > 0 and vST.get(l) / maxVol < sdTH
+                    color liqC = (sL + (l + 0.5) * sStep) > (sL + (pocIdx + 0.5) * sStep) ? sdCR : sdCS
+                    dRP.push(box.new(sStart, sL + l * sStep, sEnd, sL + (l + 1) * sStep, color(na), bgcolor = liqC))
+
+            if rpPC
+                float pocY = sL + (pocIdx + 0.5) * sStep
+                dPC.push(line.new(sStart, pocY, sEnd, pocY, color = rpPCC, width = rpPCW))
+
+            if rpPL
+                dLB.push(label.new(sEnd, sH, str.tostring(sH, format.mintick), xloc.bar_index, yloc.price, color(na), label.style_label_down, rpPLC, rpS, text.align_left, 'Profile High - ' + str.tostring(sH, format.mintick) + '\n %' + str.tostring((sH - sL) / sL * 100, '#.##') + ' higher than the Profile Low\n\nNumber of bars : ' + str.tostring(sLen)))
+                dLB.push(label.new(sEnd, sL, str.tostring(sL, format.mintick), xloc.bar_index, yloc.price, color(na), label.style_label_up, rpPLC, rpS, text.align_left, 'Profile Low - ' + str.tostring(sL, format.mintick) + '\n %' + str.tostring((sH - sL) / sH * 100, '#.##') + ' lower than the Profile High\n\nNumber of bars : ' + str.tostring(sLen)))
+//-----------------------------------------------------------------------------}
+
+//------------------------------------------------------------------------------
+// Render (on the last bar only)
+//-----------------------------------------------------------------------------{
+if barstate.islast and timeframe.period != tfOT
+    // clear the previous render
+    while dRP.size() > 0
+        box.delete(dRP.shift())
+    while dPC.size() > 0
+        line.delete(dPC.shift())
+    while dLB.size() > 0
+        label.delete(dLB.shift())
+
+    // how many boxes a single session can use (worst case), and therefore how
+    // many of the most-recent sessions fit inside the box budget
+    int perSession = (vpSH ? rpNR : 0) + (spSH ? rpNR : 0) + (sdSH ? rpNR : 0) + (rpBG ? 1 : 0)
+    int maxSessions = keepPreviousProfiles ? math.max(1, int(math.floor(historyBoxLimit / math.max(perSession, 1)))) : 1
+    maxSessions := rpPC ? math.min(maxSessions, historyLineLimit) : maxSessions
+
+    if tfIN == 'Fixed Range'
+        // tile fixed-length ranges backwards from the last bar
+        int sEnd  = last_bar_index
+        int drawn = 0
+        while sEnd - drpLN >= 0 and drawn < maxSessions
+            drawSessionProfile(sEnd - drpLN, sEnd)
+            sEnd  := sEnd - drpLN - 1
+            drawn += 1
+    else
+        int n = sessionStarts.size()
+        if n > 0
+            int k     = n - 1
+            int drawn = 0
+            while k >= 0 and drawn < maxSessions
+                int sStart = sessionStarts.get(k)
+                int sEnd   = k == n - 1 ? last_bar_index : sessionStarts.get(k + 1) - 1
+                drawSessionProfile(sStart, sEnd)
+                drawn += 1
+                k     -= 1
+//-----------------------------------------------------------------------------}
