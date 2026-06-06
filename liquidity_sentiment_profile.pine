@@ -67,7 +67,7 @@ rpS = switch rpLS
     'Small'  => size.small
     'Normal' => size.normal
 
-rpNR  = input.int(123, 'Number of Rows', minval = 10, maxval = 155, step = 5, group = othGR, tooltip = 'possible values [10-155]')
+rpNR  = input.int(30, 'Number of Rows', minval = 10, maxval = 155, step = 5, group = othGR, tooltip = 'possible values [10-155]\n\nTradingView caps an indicator at 500 boxes, and every session draws up to 3 boxes per row, so this value also controls how many past sessions can be shown at once:\n - ~30 rows  -> ~5 sessions\n - ~20 rows  -> ~8 sessions\n - ~15 rows  -> ~10 sessions\n - 123 rows -> only 1 session\nLower this to see more sessions, raise it for finer resolution on fewer sessions')
 rpW   = input.int(27, 'Profile Width %', minval = 10, maxval = 50, group = othGR, tooltip = 'possible values [10-50]') / 100
 drpHO = input.int(13, 'Horizontal Offset', minval = 0, maxval = 100, group = othGR, tooltip = 'plotting by default will be performed on rightmost, where\nhorizontal offset option is for further adjustments\npossible values [0-100]')
 
@@ -76,7 +76,7 @@ rpBGC = input.color(color.new(#00bcd4, 95), '', inline ='BG', group = othGR)
 
 hsGR = 'Historical Profiles'
 keepPreviousProfiles = input.bool(true, 'Keep Previous Sessions', group = hsGR)
-historyBoxLimit = input.int(475, 'Maximum Total Boxes', minval = 50, maxval = 495, group = hsGR)
+historyBoxLimit = input.int(495, 'Maximum Total Boxes', minval = 50, maxval = 495, group = hsGR)
 historyLineLimit = input.int(475, 'Maximum Total Lines', minval = 50, maxval = 495, group = hsGR)
 //-----------------------------------------------------------------------------}
 
